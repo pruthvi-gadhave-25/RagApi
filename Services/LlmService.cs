@@ -45,7 +45,6 @@ namespace RagApi.Services
             }
             catch (Exception)
             {
-
                 return "Error occured";
             }
         }

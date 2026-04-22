@@ -1,5 +1,7 @@
-﻿using RagApi.Data;
+﻿using Qdrant.Client.Grpc;
+using RagApi.Data;
 using RagApi.Helper;
+using RagApi.Services.Interface;
 using System.Text.Json;
 
 namespace RagApi.Services
@@ -10,50 +12,43 @@ namespace RagApi.Services
         private readonly AppDbContext _db;
         private readonly EmbeddingService _embed;
         private readonly LlmService _llmService;
+        private readonly IQdrantService _qdrantService;
 
-        public ChatService(AppDbContext db, EmbeddingService embed, LlmService llmService)
+        public ChatService(AppDbContext db, EmbeddingService embed, LlmService llmService , IQdrantService qdrantService)
         {
             _db = db;
             _embed = embed;
             _llmService = llmService;
+            _qdrantService = qdrantService;
         }
 
         public async Task<string> Ask(string question)
         {
-            // 1. Convert question → embedding
-            var questionEmbedding = await _embed.GetEmbedding(question);
+            // 1. Convert question → vector
+            var queryVector = await _embed.GetEmbedding(question);
 
-            // 2. Get all chunks
-            var chunks = _db.Chunks.ToList();
+            // 2. Search Qdrant
+            var results = await _qdrantService.SearchAsync(queryVector, topK: 5);
 
-            // 3. Compare similarity
-            var scored = chunks.Select(c =>
-            {
-                var emb = JsonSerializer.Deserialize<float[]>(c.EmbeddingJson);
+            if (results == null || results.Count == 0)
+                return "No relevant information found.";
 
-                var score = SimilarityHelper.CosineSimilarity(questionEmbedding, emb);
+            // 3. Extract context
+            var context = string.Join("\n\n",
+                results.Select(r => r.Payload["text"].ToString()));
 
-                return new { c.Content, Score = score };
-            });
-
-            // 4. Take top 3
-            var topChunks = scored.OrderByDescending(x => x.Score).Take(3).Select(x => x.Content);
-
-            // 5. Combine context
-            var context = string.Join("\n", topChunks);
-
+            // 4. Build prompt
             var prompt = $@"
-                    Use the context below to answer the question.
+                    Answer the question using ONLY the context below.
 
                     Context:
                     {context}
 
                     Question:
                     {question}
-
-                    Answer in simple and clear words:
                     ";
 
+            // 5. Send to LLM
             var answer = await _llmService.Generate(prompt);
 
             return answer;

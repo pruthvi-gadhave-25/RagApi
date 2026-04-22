@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Qdrant.Client.Grpc;
 using RagApi.Data;
 using RagApi.Models;
 using System.Text.Json;
@@ -11,13 +12,18 @@ public class UploadService
     private readonly ChunkService _chunk;
     private readonly AppDbContext _db;
     private readonly EmbeddingService _embed;
+    private readonly QdrantService _qdrantService;
 
-    public UploadService(PdfService pdf, ChunkService chunk, AppDbContext db, EmbeddingService embeddingService)
+
+    public UploadService(PdfService pdf, ChunkService chunk, AppDbContext db, EmbeddingService embeddingService,
+        QdrantService qdrantService
+        )
     {
         _pdf = pdf;
         _chunk = chunk;
         _db = db;
         _embed = embeddingService;
+        _qdrantService = qdrantService;
     }
 
     public async Task<UploadResult> ProcessUploadAsync(IFormFile file)
@@ -42,20 +48,24 @@ public class UploadService
 
             _db.Chunks.RemoveRange(_db.Chunks);
             await _db.SaveChangesAsync();
+
+            int count = 0;
             foreach (var c in chunks)
             {
-                var embedding = await _embed.GetEmbedding(c);
+                //var embedding = await _embed.GetEmbedding(c);
+                var vector = await _embed.GetEmbedding(c);
+                
+                await _qdrantService.InsertAsync(
+                    id: Guid.NewGuid().ToString(),
+                    vector: vector,
+                    text: c
+                );
 
-                _db.Chunks.Add(new Chunk
-                {
-                    Content = c,
-                    EmbeddingJson = JsonSerializer.Serialize(embedding)
-                });
+                count++;
             }
 
-            await _db.SaveChangesAsync();
-
-            return new UploadResult { Success = true, Message = "Uploaded successfully", ChunkCount = chunks.Count };
+            Console.WriteLine(count);
+            return new UploadResult { Success = true, Message = "Uploaded successfully", ChunkCount = count };
         }
         catch (Exception ex)
         {

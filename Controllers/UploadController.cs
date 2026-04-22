@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using RagApi.Services;
+using RagApi.Services.Interface;
 
 namespace RagApi.Controllers
 {
@@ -10,10 +11,12 @@ namespace RagApi.Controllers
     {
 
         private readonly UploadService _upload;
+        private readonly IQdrantService _qdrantService;
 
-        public UploadController(UploadService upload)
+        public UploadController(UploadService upload,IQdrantService qdrantService)
         {
             _upload = upload;
+            _qdrantService = qdrantService;
         }
 
 
@@ -43,5 +46,21 @@ namespace RagApi.Controllers
             }
         }
 
+        [HttpGet("test-qdrant")]
+        public async Task<IActionResult> TestQdrant()
+        {
+            try
+            {   
+
+                var info = await _qdrantService.GetCollectionInfoAsync();
+
+                return Ok(new { message = "Qdrant test successful", info });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { error = ex.Message });
+            }
+
+        }
     }
 }

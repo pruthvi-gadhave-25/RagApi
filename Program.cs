@@ -1,6 +1,8 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
+using Qdrant.Client.Grpc;
 using RagApi.Data;
 using RagApi.Services;
+using RagApi.Services.Interface;
 using System.IO;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -25,7 +27,12 @@ builder.Services.AddScoped<UploadService>();
 builder.Services.AddScoped<EmbeddingService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<LlmService>();
-builder.Services.AddHttpClient(); 
+builder.Services.AddScoped<QdrantService>();
+builder.Services.AddHttpClient();
+
+builder.Services.Configure<QdrantOptions>(builder.Configuration.GetSection("Qdrant"));
+
+builder.Services.AddSingleton<IQdrantService, QdrantService>();
 
 
 //controllers
@@ -33,10 +40,41 @@ builder.Services.AddControllers();
 
 var app = builder.Build();
 
+
 using (var scope = app.Services.CreateScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.EnsureCreated();
+    var qdrant = scope.ServiceProvider.GetRequiredService<QdrantService>();
+
+    //try
+    //{
+    //    var exists = await qdrant.Client.CollectionExistsAsync("rag_collection");
+    //    if (!exists)
+    //    {
+    //        await qdrant.Client.CreateCollectionAsync("rag_collection", new VectorParams
+    //        {
+    //            Size = 1536,
+    //            Distance = Distance.Cosine
+    //        });
+    //        Console.WriteLine("rag_collection created.");
+    //    }
+    //    else
+    //    {
+    //        Console.WriteLine("rag_collection already exists.");
+    //    }
+    //}
+    //catch (Exception ex)
+    //{
+    //    Console.WriteLine($"Qdrant not available: {ex.Message}");
+    //}
+    try
+    {
+        await qdrant.EnsureCollectionAsync();
+        Console.WriteLine("Qdrant collection ready.");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Qdrant init failed: {ex.Message}");
+    }
 }
 
 // Configure the HTTP request pipeline.
